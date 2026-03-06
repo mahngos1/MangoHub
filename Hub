@@ -1,0 +1,284 @@
+local Players = game:GetService("Players")
+local TextChatService = game:GetService("TextChatService")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local Stats = game:GetService("Stats")
+
+local player = Players.LocalPlayer
+local pGui = player:WaitForChild("PlayerGui")
+local espActive = false
+
+local spawnPos = player.Character and player.Character:GetPivot().Position or Vector3.new(0, 50, 0)
+
+local COMMAND_LIST = {
+    ";ragdoll ", ";balloon ", ";rocket ", ";inverse ", ";tiny ", ";jumpscare ", ";morph "
+}
+
+if pGui:FindFirstChild("MangoHubHighVis") then pGui.MangoHubHighVis:Destroy() end
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "MangoHubHighVis"
+gui.ResetOnSpawn = false
+gui.Parent = pGui
+
+local function makeDraggable(frame, dragHandle)
+    local dragging, dragStart, startPos
+    dragHandle.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true; dragStart = input.Position; startPos = frame.Position
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = input.Position - dragStart
+            frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        end
+    end)
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then dragging = false end
+    end)
+end
+
+--- 1. 3D RECTANGULAR TRACER (BLACK OUTLINE) ---
+local tracerFolder = workspace:FindFirstChild("MangoTracers") or Instance.new("Folder", workspace)
+tracerFolder.Name = "MangoTracers"
+
+local boxTracer = Instance.new("Part")
+boxTracer.Name = "3DBoxTracer"
+boxTracer.Anchored = true
+boxTracer.CanCollide = false
+boxTracer.CanQuery = false
+boxTracer.Material = Enum.Material.Neon
+boxTracer.Size = Vector3.new(0.5, 0.5, 1) 
+boxTracer.Parent = tracerFolder
+boxTracer.Color = Color3.fromRGB(255, 140, 0)
+
+local tracerOutline = Instance.new("SelectionBox")
+tracerOutline.Adornee = boxTracer
+tracerOutline.Color3 = Color3.new(0, 0, 0) 
+tracerOutline.LineThickness = 0.05
+tracerOutline.Parent = boxTracer
+
+--- 2. CENTERED MANGO HUB ---
+local statusBar = Instance.new("Frame")
+statusBar.Size = UDim2.new(0, 450, 0, 85)
+statusBar.Position = UDim2.new(0.5, -225, 1, -175)
+statusBar.BackgroundColor3 = Color3.new(0,0,0)
+statusBar.BackgroundTransparency = 0.3
+statusBar.Parent = gui
+Instance.new("UICorner", statusBar).CornerRadius = UDim.new(0, 15)
+
+local statusOutline = Instance.new("Frame")
+statusOutline.Size = UDim2.new(1, 6, 1, 6)
+statusOutline.Position = UDim2.new(0, -3, 0, -3)
+statusOutline.BackgroundColor3 = Color3.new(1, 1, 1)
+statusOutline.ZIndex = statusBar.ZIndex - 1
+statusOutline.Parent = statusBar
+Instance.new("UICorner", statusOutline).CornerRadius = UDim.new(0, 15)
+
+local statusGrad = Instance.new("UIGradient")
+statusGrad.Color = ColorSequence.new{
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 170, 0)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 255, 0))
+}
+statusGrad.Parent = statusOutline
+
+local hubLabel = Instance.new("TextLabel")
+hubLabel.Size = UDim2.new(0.5, 0, 0, 30)
+hubLabel.Position = UDim2.new(0, 15, 0, 8)
+hubLabel.Text = "MANGO HUB"
+hubLabel.TextColor3 = Color3.new(1, 1, 1)
+hubLabel.BackgroundTransparency = 1
+hubLabel.Font = Enum.Font.SourceSansBold
+hubLabel.TextSize = 24
+hubLabel.TextXAlignment = Enum.TextXAlignment.Left
+hubLabel.Parent = statusBar
+
+local creditLabel = Instance.new("TextLabel")
+creditLabel.Size = UDim2.new(0.5, 0, 0, 20)
+creditLabel.Position = UDim2.new(0, 15, 0, 32)
+creditLabel.Text = "made by @mahngos1"
+creditLabel.TextColor3 = Color3.fromRGB(255, 200, 0)
+creditLabel.BackgroundTransparency = 1
+creditLabel.Font = Enum.Font.SourceSansItalic
+creditLabel.TextSize = 16
+creditLabel.TextXAlignment = Enum.TextXAlignment.Left
+creditLabel.Parent = statusBar
+
+local statsLabel = Instance.new("TextLabel")
+statsLabel.Size = UDim2.new(0.5, 0, 0.4, 0)
+statsLabel.Position = UDim2.new(0.5, -15, 0.6, 0)
+statsLabel.Text = "FPS: 0 | Ping: 0ms"
+statsLabel.TextColor3 = Color3.new(1,1,1)
+statsLabel.BackgroundTransparency = 1
+statsLabel.Font = Enum.Font.SourceSansBold
+statsLabel.TextSize = 18
+statsLabel.TextXAlignment = Enum.TextXAlignment.Right
+statsLabel.Parent = statusBar
+
+--- 3. MENU BUTTON (@ 0.60) ---
+local openBtn = Instance.new("TextButton")
+openBtn.Size = UDim2.new(0, 55, 0, 55)
+openBtn.Position = UDim2.new(0, 20, 0.60, -27)
+openBtn.Text = "M"
+openBtn.Font = Enum.Font.SourceSansBold
+openBtn.TextSize = 30
+openBtn.BackgroundColor3 = Color3.new(1,1,1)
+openBtn.Parent = gui
+Instance.new("UICorner", openBtn).CornerRadius = UDim.new(0, 12)
+statusGrad:Clone().Parent = openBtn
+makeDraggable(openBtn, openBtn)
+
+--- 4. ADMIN PANEL ---
+local mainFrame = Instance.new("Frame")
+mainFrame.Size = UDim2.new(0, 320, 0, 420)
+mainFrame.Position = UDim2.new(1, -340, 1, -440) 
+mainFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+mainFrame.Visible = true
+mainFrame.Parent = gui
+Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 12)
+
+local mainOutline = statusOutline:Clone()
+mainOutline.Parent = mainFrame
+
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(1, 0, 0, 45)
+titleLabel.Text = "Mango's Admin Panel"
+titleLabel.TextColor3 = Color3.new(1,1,1)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Font = Enum.Font.SourceSansBold
+titleLabel.TextSize = 20
+titleLabel.Parent = mainFrame
+makeDraggable(mainFrame, titleLabel)
+
+--- 5. ANTI-INVIS ESP (WITH USERNAMES) ---
+local function applyESP(target)
+    if target == player or not target.Character then return end
+    local char = target.Character
+    local head = char:FindFirstChild("Head")
+
+    -- Highlight
+    local high = char:FindFirstChild("MangoHighlight") or Instance.new("Highlight", char)
+    high.Name = "MangoHighlight"
+    high.Enabled = espActive
+    high.FillColor = Color3.fromRGB(255, 170, 0)
+    high.OutlineColor = Color3.new(0, 0, 0) 
+    high.FillTransparency = 0.5
+    high.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+
+    -- Username Billboard
+    if head then
+        local bill = head:FindFirstChild("MangoTag") or Instance.new("BillboardGui", head)
+        bill.Name = "MangoTag"
+        bill.Size = UDim2.new(0, 200, 0, 50)
+        bill.AlwaysOnTop = true
+        bill.Enabled = espActive
+        bill.ExtentsOffset = Vector3.new(0, 3, 0)
+
+        local lab = bill:FindFirstChild("TextLabel") or Instance.new("TextLabel", bill)
+        lab.Size = UDim2.new(1, 0, 1, 0)
+        lab.BackgroundTransparency = 1
+        lab.Text = target.DisplayName .. " (@" .. target.Name .. ")"
+        lab.TextColor3 = Color3.new(1, 1, 1)
+        lab.Font = Enum.Font.SourceSansBold
+        lab.TextSize = 18
+        lab.TextStrokeTransparency = 0
+        lab.Parent = bill
+    end
+end
+
+local espBtn = Instance.new("TextButton")
+espBtn.Size = UDim2.new(1, -20, 0, 45)
+espBtn.Position = UDim2.new(0, 10, 0, 50)
+espBtn.Text = "ESP: OFF"
+espBtn.BackgroundColor3 = Color3.fromRGB(40,40,40)
+espBtn.TextColor3 = Color3.new(1,1,1)
+espBtn.Font = Enum.Font.SourceSansBold
+espBtn.TextSize = 20
+espBtn.Parent = mainFrame
+Instance.new("UICorner", espBtn)
+
+espBtn.MouseButton1Click:Connect(function()
+    espActive = not espActive
+    espBtn.Text = espActive and "ESP: ON" or "ESP: OFF"
+    espBtn.BackgroundColor3 = espActive and Color3.fromRGB(0, 180, 0) or Color3.fromRGB(40, 40, 40)
+end)
+
+--- 6. PLAYER LIST (WITH PROFILES) ---
+local scroll = Instance.new("ScrollingFrame")
+scroll.Size = UDim2.new(1, -20, 1, -110)
+scroll.Position = UDim2.new(0, 10, 0, 105)
+scroll.BackgroundTransparency = 1
+scroll.ScrollBarThickness = 0
+scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+scroll.Parent = mainFrame
+Instance.new("UIListLayout", scroll).Padding = UDim.new(0, 8)
+
+local function sendChat(msg)
+    local ch = TextChatService.ChatVersion == Enum.ChatVersion.TextChatService and TextChatService.TextChannels:FindFirstChild("RBXGeneral")
+    if ch then ch:SendAsync(msg) else
+        local ev = game:GetService("ReplicatedStorage"):FindFirstChild("DefaultChatSystemChatEvents")
+        if ev then ev.SayMessageRequest:FireServer(msg, "All") end
+    end
+end
+
+local function addPlayerToList(p)
+    if p == player or scroll:FindFirstChild(p.Name) then return end
+    local container = Instance.new("Frame")
+    container.Name = p.Name
+    container.Size = UDim2.new(1, 0, 0, 50)
+    container.BackgroundColor3 = Color3.fromRGB(48, 48, 48)
+    container.Parent = scroll
+    Instance.new("UICorner", container)
+
+    -- Profile Picture
+    local pfp = Instance.new("ImageLabel")
+    pfp.Size = UDim2.new(0, 40, 0, 40)
+    pfp.Position = UDim2.new(0, 5, 0.5, -20)
+    pfp.BackgroundColor3 = Color3.fromRGB(30,30,30)
+    pfp.Image = Players:GetUserThumbnailAsync(p.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size420x420)
+    pfp.Parent = container
+    Instance.new("UICorner", pfp).CornerRadius = UDim.new(1, 0)
+
+    -- Username Button
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, -55, 1, 0)
+    btn.Position = UDim2.new(0, 50, 0, 0)
+    btn.BackgroundTransparency = 1
+    btn.Text = p.DisplayName
+    btn.TextColor3 = Color3.new(1,1,1)
+    btn.Font = Enum.Font.SourceSansBold
+    btn.TextSize = 16
+    btn.TextXAlignment = Enum.TextXAlignment.Left
+    btn.Parent = container
+    
+    btn.MouseButton1Click:Connect(function()
+        for _, cmd in ipairs(COMMAND_LIST) do sendChat(cmd .. p.Name) task.wait(0.1) end
+    end)
+end
+
+openBtn.MouseButton1Click:Connect(function() mainFrame.Visible = not mainFrame.Visible end)
+for _, p in ipairs(Players:GetPlayers()) do addPlayerToList(p) end
+Players.PlayerAdded:Connect(addPlayerToList)
+Players.PlayerRemoving:Connect(function(p) if scroll:FindFirstChild(p.Name) then scroll[p.Name]:Destroy() end end)
+
+--- UPDATE LOOP ---
+RunService.RenderStepped:Connect(function(dt)
+    local rot = (tick() * 90) % 360
+    statusGrad.Rotation = rot
+    mainOutline.UIGradient.Rotation = rot
+    statsLabel.Text = "FPS: " .. math.floor(1/dt) .. " | Ping: " .. math.floor(Stats.Network.ServerStatsItem["Data Ping"]:GetValue()) .. "ms"
+    
+    for _, p in ipairs(Players:GetPlayers()) do applyESP(p) end
+    
+    local hrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+    if hrp then
+        local startPos = hrp.Position
+        local targetPos = spawnPos
+        local distance = (startPos - targetPos).Magnitude
+        boxTracer.Size = Vector3.new(0.4, 0.4, distance)
+        boxTracer.CFrame = CFrame.lookAt(startPos, targetPos) * CFrame.new(0, 0, -distance/2)
+        boxTracer.Color = Color3.fromRGB(255, 120, 0):Lerp(Color3.fromRGB(255, 255, 0), (math.sin(tick()*2)+1)/2)
+    end
+end)
