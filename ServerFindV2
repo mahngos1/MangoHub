@@ -1,0 +1,167 @@
+if not game:IsLoaded() then
+    game.Loaded:Wait()
+end
+
+local TeleportService = game:GetService("TeleportService")
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local HttpService = game:GetService("HttpService")
+
+local player = Players.LocalPlayer
+local pGui = player:WaitForChild("PlayerGui")
+
+if pGui:FindFirstChild("MangoServerFinder") then pGui.MangoServerFinder:Destroy() end
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "MangoServerFinder"
+gui.ResetOnSpawn = false
+gui.Parent = pGui
+
+-- Main Frame (Positioned bottom-center, above inventory)
+local mainFrame = Instance.new("Frame")
+mainFrame.Size = UDim2.new(0, 300, 0, 180)
+mainFrame.Position = UDim2.new(0.5, -150, 1, -250) 
+mainFrame.BackgroundColor3 = Color3.fromRGB(10, 10, 10)
+mainFrame.BorderSizePixel = 0
+mainFrame.Parent = gui
+
+local mainCorner = Instance.new("UICorner")
+mainCorner.CornerRadius = UDim.new(0, 12)
+mainCorner.Parent = mainFrame
+
+--- THE ROTATING GRADIENT OUTLINE ---
+local frameStroke = Instance.new("UIStroke")
+frameStroke.Thickness = 4 
+frameStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+frameStroke.LineJoinMode = Enum.LineJoinMode.Round
+frameStroke.Color = Color3.new(1, 1, 1)
+frameStroke.Parent = mainFrame
+
+local frameGrad = Instance.new("UIGradient")
+frameGrad.Color = ColorSequence.new{
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 140, 0)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 255, 0))
+}
+frameGrad.Parent = frameStroke
+
+-- Title
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, 0, 0, 40)
+title.Text = "MANGO'S SERVER FINDER"
+title.TextColor3 = Color3.new(1, 1, 1)
+title.BackgroundTransparency = 1
+title.Font = Enum.Font.SourceSansBold
+title.TextSize = 18
+title.Parent = mainFrame
+
+-- AUTO SERVER HOP BUTTON
+local autoBtn = Instance.new("TextButton")
+autoBtn.Size = UDim2.new(0.6, 0, 0, 30)
+autoBtn.Position = UDim2.new(0.2, 0, 0, 45)
+autoBtn.Text = "AUTO FIND: OFF"
+autoBtn.BackgroundColor3 = Color3.new(1, 1, 1)
+autoBtn.TextColor3 = Color3.new(0, 0, 0)
+autoBtn.Font = Enum.Font.SourceSansBold
+autoBtn.TextSize = 14
+autoBtn.Parent = mainFrame
+Instance.new("UICorner", autoBtn).CornerRadius = UDim.new(0, 6)
+
+local autoGrad = frameGrad:Clone()
+autoGrad.Parent = autoBtn
+
+-- THE MAIN HOP BUTTON
+local hopBtn = Instance.new("TextButton")
+hopBtn.Size = UDim2.new(0.85, 0, 0, 55)
+hopBtn.Position = UDim2.new(0.075, 0, 0, 95)
+hopBtn.Text = "FIND NEW SERVER"
+hopBtn.BackgroundColor3 = Color3.new(1, 1, 1) 
+hopBtn.TextColor3 = Color3.new(0, 0, 0)
+hopBtn.Font = Enum.Font.SourceSansBold
+hopBtn.TextSize = 20
+hopBtn.Parent = mainFrame
+Instance.new("UICorner", hopBtn).CornerRadius = UDim.new(0, 8)
+
+local btnGrad = frameGrad:Clone()
+btnGrad.Parent = hopBtn
+
+-- Dragging Logic
+local function makeDraggable(frame, dragHandle)
+    local dragging, dragStart, startPos
+    dragHandle.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true; dragStart = input.Position; startPos = frame.Position
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = input.Position - dragStart
+            frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        end
+    end)
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then dragging = false end
+    end)
+end
+makeDraggable(mainFrame, title)
+
+-- Animation Loop
+RunService.RenderStepped:Connect(function()
+    local rot = (tick() * 120) % 360
+    frameGrad.Rotation = rot
+    autoGrad.Rotation = rot
+    btnGrad.Rotation = rot
+end)
+
+-- FIXED SERVER HOP LOGIC (Using Proxy)
+local function serverHop()
+    hopBtn.Text = "FETCHING..."
+    local success, result = pcall(function()
+        -- Using RoProxy to bypass the Roblox API block
+        local url = "https://games.roproxy.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Desc&limit=100"
+        return HttpService:JSONDecode(game:HttpGet(url))
+    end)
+
+    if success and result and result.data then
+        local possibleServers = {}
+        for _, server in ipairs(result.data) do
+            if type(server) == "table" and server.playing and server.playing < server.maxPlayers and server.id ~= game.JobId then
+                table.insert(possibleServers, server.id)
+            end
+        end
+
+        if #possibleServers > 0 then
+            hopBtn.Text = "JOINING..."
+            TeleportService:TeleportToPlaceInstance(game.PlaceId, possibleServers[math.random(1, #possibleServers)], player)
+        else
+            hopBtn.Text = "NO SERVERS FOUND"
+            task.wait(1)
+            hopBtn.Text = "FIND NEW SERVER"
+        end
+    else
+        hopBtn.Text = "LOADING..."
+        task.wait(1)
+        -- Fallback to basic teleport if proxy fails
+        TeleportService:Teleport(game.PlaceId, player)
+    end
+end
+
+-- Toggle Logic
+_G.AutoHopping = _G.AutoHopping or false
+
+autoBtn.MouseButton1Click:Connect(function()
+    _G.AutoHopping = not _G.AutoHopping
+    autoBtn.Text = "AUTO FINDER: " .. (_G.AutoHopping and "ON" or "OFF")
+    if _G.AutoHopping then
+        serverHop()
+    end
+end)
+
+hopBtn.MouseButton1Click:Connect(serverHop)
+
+-- Auto-trigger if already ON from previous session
+if _G.AutoHopping then
+    autoBtn.Text = "AUTO FINDER: ON"
+    task.wait(4)
+    serverHop()
+end
